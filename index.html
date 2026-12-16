@@ -2,7 +2,7 @@
 <html lang="ro">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="360 Viewer">
@@ -12,7 +12,7 @@
 <style>
 :root{color-scheme:dark;--bg:#000;--panel:#1c1c1e;--panel2:#2c2c2e;--line:#38383a;--ink:#f2f2f7;--mute:#98989f;--acc:#0a84ff;--ok:#30d158;--err:#ff453a;--tint:#5b9dff}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-text-size-adjust:100%}
 button,select,input{font:inherit;color:inherit}
 button{background:var(--panel2);border:0;border-radius:10px;padding:9px 14px;min-height:40px;cursor:pointer}
 button.pri{background:var(--acc);color:#fff;font-weight:600}
@@ -24,7 +24,7 @@ button:disabled{opacity:.4}
 </head>
 <body>
 <style>
-#app{position:fixed;inset:0;display:flex;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#app{position:fixed;left:0;top:0;width:100vw;height:100vh;height:100dvh;display:flex;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 #side{width:250px;flex:none;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column}
 #side header{padding:12px;display:flex;gap:8px;align-items:center}
 #side header b{flex:1;font-size:17px}
@@ -41,6 +41,7 @@ body.noside #side{display:none}
   <header><b>Poze</b><button id="open" class="pri">Deschide…</button></header>
   <input id="fileIn" type="file" accept="image/jpeg,image/png" multiple class="hidden">
   <div id="list"></div>
+  <div id="dbg" class="hint" style="font-size:11px;order:9;opacity:.6"></div>
   <div id="emptyHint" class="hint">Apasă „Deschide…” și alege una sau mai multe poze din Fișiere (panorame 360 sau poze obișnuite).</div>
 </aside>
 
@@ -1068,6 +1069,18 @@ function resize() {
   S.dirty = true; paintOv();
 }
 new ResizeObserver(resize).observe(stage);
+// Umple toată zona vizibilă: pe iPad (zoom de pagină în Chrome, rotire) zona „fixă” poate rămâne mai îngustă decât ecranul
+const VER = "0.2";
+function fitApp() {
+  const vv = window.visualViewport, de = document.documentElement;
+  const w = Math.max(window.innerWidth || 0, vv ? vv.width : 0, de.clientWidth || 0), h = Math.max(window.innerHeight || 0, vv ? vv.height : 0);
+  const a = $("app"); a.style.width = Math.round(w) + "px"; a.style.height = Math.round(h) + "px";
+  de.style.minWidth = document.body.style.minWidth = Math.round(w) + "px";
+  $("dbg").textContent = "v" + VER + " · " + Math.round(w) + "×" + Math.round(h) + " (i " + window.innerWidth + ", v " + (vv ? Math.round(vv.width) + "@" + (+vv.scale).toFixed(2) : "-") + ", d " + de.clientWidth + ", dpr " + window.devicePixelRatio + ")";
+}
+for (const ev of ["resize", "orientationchange", "pageshow"]) window.addEventListener(ev, () => { fitApp(); setTimeout(fitApp, 350); });
+if (window.visualViewport) window.visualViewport.addEventListener("resize", fitApp);
+fitApp(); setTimeout(fitApp, 500);
 
 function photoRect() { // poza obișnuită pe ecran (pixeli CSS)
   const c = S.cur; if (!c) return { x: 0, y: 0, w: 1, h: 1 };
