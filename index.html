@@ -1,0 +1,1495 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="360 Viewer">
+<meta name="theme-color" content="#1c1c1e">
+<title>360 Viewer – tabletă</title>
+<meta name="claude:search" content="Vizualizator de panorame 360 și poze pentru tabletă, în browser. Deschizi poze din Fișiere, le rotești cu degetul, marchezi o fațadă cu lasoul și o schimbi cu AI (Gemini) după o imagine-exemplu, apoi salvezi rezultatul.">
+<style>
+:root{color-scheme:dark;--bg:#000;--panel:#1c1c1e;--panel2:#2c2c2e;--line:#38383a;--ink:#f2f2f7;--mute:#98989f;--acc:#0a84ff;--ok:#30d158;--err:#ff453a;--tint:#5b9dff}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--panel2);border:0;border-radius:10px;padding:9px 14px;min-height:40px;cursor:pointer}
+button.pri{background:var(--acc);color:#fff;font-weight:600}
+button.lnk{background:none;color:var(--acc);padding:6px 4px;min-height:32px}
+button:disabled{opacity:.4}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{position:fixed;inset:0;display:flex;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#side{width:250px;flex:none;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column}
+#side header{padding:12px;display:flex;gap:8px;align-items:center}
+#side header b{flex:1;font-size:17px}
+#list{flex:1;overflow-y:auto;padding:0 8px 12px;-webkit-overflow-scrolling:touch}
+.it{display:flex;gap:10px;align-items:center;padding:6px;border-radius:10px;margin-bottom:4px}
+.it.on{background:#0a84ff33}
+.it img{width:64px;height:48px;object-fit:cover;border-radius:6px;background:#111;flex:none}
+.it span{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#side .hint{color:var(--mute);font-size:13px;padding:8px 12px}
+body.noside #side{display:none}
+</style>
+<div id="app">
+<aside id="side">
+  <header><b>Poze</b><button id="open" class="pri">Deschide…</button></header>
+  <input id="fileIn" type="file" accept="image/jpeg,image/png" multiple class="hidden">
+  <div id="list"></div>
+  <div id="emptyHint" class="hint">Apasă „Deschide…” și alege una sau mai multe poze din Fișiere (panorame 360 sau poze obișnuite).</div>
+</aside>
+
+<style>
+#stage{flex:1;position:relative;overflow:hidden;background:#000;touch-action:none}
+#gl,#ov{position:absolute;inset:0;width:100%;height:100%;display:block}
+#top{position:absolute;left:10px;right:10px;top:10px;display:flex;gap:8px;align-items:center;pointer-events:none}
+#top>*{pointer-events:auto}
+#title{flex:1;font-size:14px;text-shadow:0 1px 3px #000;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fl{background:rgba(44,44,46,.82);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+#ab{position:absolute;left:50%;bottom:16px;transform:translateX(-50%)}
+#busy{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:14px 18px;border-radius:14px;max-width:80%;text-align:center}
+#none{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);text-align:center;padding:20px}
+</style>
+<main id="stage">
+  <canvas id="gl"></canvas><canvas id="ov"></canvas>
+  <div id="none">Deschide o panoramă 360 sau o poză.<br>Un deget = rotire / mutare, două degete = zoom.</div>
+  <div id="top"><button id="tSide" class="fl">☰</button><div id="title"></div><button id="tAi" class="fl hidden">✦ Fațadă AI</button></div>
+  <button id="ab" class="fl hidden">Arată originalul</button>
+  <div id="busy" class="fl hidden"></div>
+</main>
+
+<style>
+#ai{width:320px;flex:none;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column}
+#aiScroll{flex:1;overflow-y:auto;padding:12px 14px;-webkit-overflow-scrolling:touch}
+#ai h3{margin:0 0 10px;font-size:17px;display:flex;align-items:center}
+#ai h3 span{flex:1}
+.grp{margin-bottom:16px}
+.lbl{color:var(--mute);font-size:12px;margin:0 0 6px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--panel2);padding:3px;border-radius:10px}
+.seg button{background:none;min-height:36px}
+.seg button.on{background:#48484a}
+.row{display:flex;gap:8px;align-items:center}
+.row .sp{flex:1}
+input[type=text],input[type=password],select{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 10px;width:100%;font-size:16px}
+.refs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0}
+.ref{position:relative;border-radius:8px;overflow:hidden;aspect-ratio:1;background:#111;outline:2px solid transparent}
+.ref.on{outline-color:var(--acc)}
+.ref img{width:100%;height:100%;object-fit:cover;display:block}
+.ref.off img{opacity:.35}
+.ref .x{position:absolute;right:2px;top:2px;min-height:0;padding:2px 7px;border-radius:12px;background:#000a;font-size:13px}
+.tog{display:flex;align-items:center;gap:10px;padding:6px 0}
+.tog input{width:22px;height:22px;accent-color:var(--acc)}
+.msg{font-size:13px;color:var(--mute);min-height:18px;margin-top:6px}
+.msg.err{color:var(--err)}
+.res{display:flex;gap:10px;padding:6px;border-radius:10px;margin-bottom:6px;background:var(--panel2);align-items:center}
+.res.on{outline:2px solid var(--acc)}
+.res img{width:84px;height:56px;object-fit:cover;border-radius:6px;flex:none}
+.res .t{font-size:12px;flex:1}
+.res .ok{color:var(--ok)}
+#aiFoot{padding:10px 14px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+#go{width:100%}
+#dlg{position:fixed;inset:0;background:#000a;display:grid;place-items:center;z-index:9}
+#dlg>div{background:var(--panel);border-radius:16px;padding:18px;width:min(420px,92vw)}
+#dlg p{margin:0 0 14px}
+#dlg .row{justify-content:flex-end;flex-wrap:wrap}
+@media (max-width:900px){#side{position:absolute;z-index:5;height:100%;box-shadow:0 0 30px #000}#ai{position:absolute;right:0;z-index:4;height:100%;width:min(320px,90vw)}}
+</style>
+<aside id="ai" class="hidden">
+  <div id="aiScroll">
+    <h3><span>Fațadă AI</span><button id="aiClose" class="lnk">Închide</button></h3>
+    <div id="keyBox" class="grp hidden">
+      <div class="lbl">Cheia Gemini (rămâne doar pe această tabletă)</div>
+      <div class="row"><input id="key" type="password" autocomplete="off" placeholder="lipește cheia aici"><button id="keySave">OK</button></div>
+    </div>
+    <div id="edit">
+      <div class="grp">
+        <div class="lbl">Zona</div>
+        <div class="seg" id="tools"><button data-t="move">Mișcă</button><button data-t="lasso">Lasou</button></div>
+        <div class="row" style="margin-top:6px"><span id="toolHint" class="msg" style="flex:1;margin:0"></span><button id="clr" class="lnk">Șterge zona</button></div>
+      </div>
+      <div class="grp">
+        <div class="lbl">Fațade-exemplu</div>
+        <button id="addRef">Adaugă imagini…</button>
+        <input id="refIn" type="file" accept="image/*" multiple class="hidden">
+        <div id="refs" class="refs"></div>
+        <label class="tog"><input type="checkbox" id="batch" checked>Câte o generare pentru fiecare bifată</label>
+      </div>
+      <div class="grp">
+        <div class="lbl">Detalii (opțional)</div>
+        <input id="txt" type="text" placeholder="ex.: keep the existing gates">
+      </div>
+      <div class="grp row">
+        <span class="lbl" style="margin:0">Calitate</span>
+        <select id="size" style="width:auto"><option value="1024">1K</option><option value="2048" selected>2K</option></select>
+        <span class="sp"></span>
+        <label class="tog"><input type="checkbox" id="fake">Probă fără cost</label>
+      </div>
+    </div>
+    <div id="resGrp" class="grp hidden">
+      <div class="row"><div class="lbl" style="flex:1;margin:0">Rezultate</div><button id="saveAll" class="lnk">Salvează toate</button></div>
+      <label class="tog"><input type="checkbox" id="keepRef" checked>Salvează și inspirația (B)</label>
+      <div id="res"></div>
+    </div>
+  </div>
+  <div id="aiFoot">
+    <div id="cost" class="msg" style="margin:0 0 6px"></div>
+    <button id="go" class="pri">Generează</button>
+    <div id="msg" class="msg"></div>
+  </div>
+</aside>
+</div>
+<div id="dlg" class="hidden"><div><p id="dlgTxt"></p><div class="row" id="dlgBtns"></div></div></div>
+<script type="text/plain" id="encsrc">
+/*
+  Copyright (c) 2008, Adobe Systems Incorporated
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without 
+  modification, are permitted provided that the following conditions are
+  met:
+
+  * Redistributions of source code must retain the above copyright notice, 
+    this list of conditions and the following disclaimer.
+  
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the 
+    documentation and/or other materials provided with the distribution.
+  
+  * Neither the name of Adobe Systems Incorporated nor the names of its 
+    contributors may be used to endorse or promote products derived from 
+    this software without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+  IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+  THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+  PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR 
+  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+  PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+  LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/
+/*
+JPEG encoder ported to JavaScript and optimized by Andreas Ritter, www.bytestrom.eu, 11/2009
+
+Basic GUI blocking jpeg encoder
+*/
+
+var btoa = btoa || function(buf) {
+  return Buffer.from(buf).toString('base64');
+};
+
+function JPEGEncoder(quality) {
+  var self = this;
+	var fround = Math.round;
+	var ffloor = Math.floor;
+	var YTable = new Array(64);
+	var UVTable = new Array(64);
+	var fdtbl_Y = new Array(64);
+	var fdtbl_UV = new Array(64);
+	var YDC_HT;
+	var UVDC_HT;
+	var YAC_HT;
+	var UVAC_HT;
+	
+	var bitcode = new Array(65535);
+	var category = new Array(65535);
+	var outputfDCTQuant = new Array(64);
+	var DU = new Array(64);
+	var byteout = [];
+	var bytenew = 0;
+	var bytepos = 7;
+	
+	var YDU = new Array(64);
+	var UDU = new Array(64);
+	var VDU = new Array(64);
+	var clt = new Array(256);
+	var RGB_YUV_TABLE = new Array(2048);
+	var currentQuality;
+	
+	var ZigZag = [
+			 0, 1, 5, 6,14,15,27,28,
+			 2, 4, 7,13,16,26,29,42,
+			 3, 8,12,17,25,30,41,43,
+			 9,11,18,24,31,40,44,53,
+			10,19,23,32,39,45,52,54,
+			20,22,33,38,46,51,55,60,
+			21,34,37,47,50,56,59,61,
+			35,36,48,49,57,58,62,63
+		];
+	
+	var std_dc_luminance_nrcodes = [0,0,1,5,1,1,1,1,1,1,0,0,0,0,0,0,0];
+	var std_dc_luminance_values = [0,1,2,3,4,5,6,7,8,9,10,11];
+	var std_ac_luminance_nrcodes = [0,0,2,1,3,3,2,4,3,5,5,4,4,0,0,1,0x7d];
+	var std_ac_luminance_values = [
+			0x01,0x02,0x03,0x00,0x04,0x11,0x05,0x12,
+			0x21,0x31,0x41,0x06,0x13,0x51,0x61,0x07,
+			0x22,0x71,0x14,0x32,0x81,0x91,0xa1,0x08,
+			0x23,0x42,0xb1,0xc1,0x15,0x52,0xd1,0xf0,
+			0x24,0x33,0x62,0x72,0x82,0x09,0x0a,0x16,
+			0x17,0x18,0x19,0x1a,0x25,0x26,0x27,0x28,
+			0x29,0x2a,0x34,0x35,0x36,0x37,0x38,0x39,
+			0x3a,0x43,0x44,0x45,0x46,0x47,0x48,0x49,
+			0x4a,0x53,0x54,0x55,0x56,0x57,0x58,0x59,
+			0x5a,0x63,0x64,0x65,0x66,0x67,0x68,0x69,
+			0x6a,0x73,0x74,0x75,0x76,0x77,0x78,0x79,
+			0x7a,0x83,0x84,0x85,0x86,0x87,0x88,0x89,
+			0x8a,0x92,0x93,0x94,0x95,0x96,0x97,0x98,
+			0x99,0x9a,0xa2,0xa3,0xa4,0xa5,0xa6,0xa7,
+			0xa8,0xa9,0xaa,0xb2,0xb3,0xb4,0xb5,0xb6,
+			0xb7,0xb8,0xb9,0xba,0xc2,0xc3,0xc4,0xc5,
+			0xc6,0xc7,0xc8,0xc9,0xca,0xd2,0xd3,0xd4,
+			0xd5,0xd6,0xd7,0xd8,0xd9,0xda,0xe1,0xe2,
+			0xe3,0xe4,0xe5,0xe6,0xe7,0xe8,0xe9,0xea,
+			0xf1,0xf2,0xf3,0xf4,0xf5,0xf6,0xf7,0xf8,
+			0xf9,0xfa
+		];
+	
+	var std_dc_chrominance_nrcodes = [0,0,3,1,1,1,1,1,1,1,1,1,0,0,0,0,0];
+	var std_dc_chrominance_values = [0,1,2,3,4,5,6,7,8,9,10,11];
+	var std_ac_chrominance_nrcodes = [0,0,2,1,2,4,4,3,4,7,5,4,4,0,1,2,0x77];
+	var std_ac_chrominance_values = [
+			0x00,0x01,0x02,0x03,0x11,0x04,0x05,0x21,
+			0x31,0x06,0x12,0x41,0x51,0x07,0x61,0x71,
+			0x13,0x22,0x32,0x81,0x08,0x14,0x42,0x91,
+			0xa1,0xb1,0xc1,0x09,0x23,0x33,0x52,0xf0,
+			0x15,0x62,0x72,0xd1,0x0a,0x16,0x24,0x34,
+			0xe1,0x25,0xf1,0x17,0x18,0x19,0x1a,0x26,
+			0x27,0x28,0x29,0x2a,0x35,0x36,0x37,0x38,
+			0x39,0x3a,0x43,0x44,0x45,0x46,0x47,0x48,
+			0x49,0x4a,0x53,0x54,0x55,0x56,0x57,0x58,
+			0x59,0x5a,0x63,0x64,0x65,0x66,0x67,0x68,
+			0x69,0x6a,0x73,0x74,0x75,0x76,0x77,0x78,
+			0x79,0x7a,0x82,0x83,0x84,0x85,0x86,0x87,
+			0x88,0x89,0x8a,0x92,0x93,0x94,0x95,0x96,
+			0x97,0x98,0x99,0x9a,0xa2,0xa3,0xa4,0xa5,
+			0xa6,0xa7,0xa8,0xa9,0xaa,0xb2,0xb3,0xb4,
+			0xb5,0xb6,0xb7,0xb8,0xb9,0xba,0xc2,0xc3,
+			0xc4,0xc5,0xc6,0xc7,0xc8,0xc9,0xca,0xd2,
+			0xd3,0xd4,0xd5,0xd6,0xd7,0xd8,0xd9,0xda,
+			0xe2,0xe3,0xe4,0xe5,0xe6,0xe7,0xe8,0xe9,
+			0xea,0xf2,0xf3,0xf4,0xf5,0xf6,0xf7,0xf8,
+			0xf9,0xfa
+		];
+	
+	function initQuantTables(sf){
+			var YQT = [
+				16, 11, 10, 16, 24, 40, 51, 61,
+				12, 12, 14, 19, 26, 58, 60, 55,
+				14, 13, 16, 24, 40, 57, 69, 56,
+				14, 17, 22, 29, 51, 87, 80, 62,
+				18, 22, 37, 56, 68,109,103, 77,
+				24, 35, 55, 64, 81,104,113, 92,
+				49, 64, 78, 87,103,121,120,101,
+				72, 92, 95, 98,112,100,103, 99
+			];
+			
+			for (var i = 0; i < 64; i++) {
+				var t = ffloor((YQT[i]*sf+50)/100);
+				if (t < 1) {
+					t = 1;
+				} else if (t > 255) {
+					t = 255;
+				}
+				YTable[ZigZag[i]] = t;
+			}
+			var UVQT = [
+				17, 18, 24, 47, 99, 99, 99, 99,
+				18, 21, 26, 66, 99, 99, 99, 99,
+				24, 26, 56, 99, 99, 99, 99, 99,
+				47, 66, 99, 99, 99, 99, 99, 99,
+				99, 99, 99, 99, 99, 99, 99, 99,
+				99, 99, 99, 99, 99, 99, 99, 99,
+				99, 99, 99, 99, 99, 99, 99, 99,
+				99, 99, 99, 99, 99, 99, 99, 99
+			];
+			for (var j = 0; j < 64; j++) {
+				var u = ffloor((UVQT[j]*sf+50)/100);
+				if (u < 1) {
+					u = 1;
+				} else if (u > 255) {
+					u = 255;
+				}
+				UVTable[ZigZag[j]] = u;
+			}
+			var aasf = [
+				1.0, 1.387039845, 1.306562965, 1.175875602,
+				1.0, 0.785694958, 0.541196100, 0.275899379
+			];
+			var k = 0;
+			for (var row = 0; row < 8; row++)
+			{
+				for (var col = 0; col < 8; col++)
+				{
+					fdtbl_Y[k]  = (1.0 / (YTable [ZigZag[k]] * aasf[row] * aasf[col] * 8.0));
+					fdtbl_UV[k] = (1.0 / (UVTable[ZigZag[k]] * aasf[row] * aasf[col] * 8.0));
+					k++;
+				}
+			}
+		}
+		
+		function computeHuffmanTbl(nrcodes, std_table){
+			var codevalue = 0;
+			var pos_in_table = 0;
+			var HT = new Array();
+			for (var k = 1; k <= 16; k++) {
+				for (var j = 1; j <= nrcodes[k]; j++) {
+					HT[std_table[pos_in_table]] = [];
+					HT[std_table[pos_in_table]][0] = codevalue;
+					HT[std_table[pos_in_table]][1] = k;
+					pos_in_table++;
+					codevalue++;
+				}
+				codevalue*=2;
+			}
+			return HT;
+		}
+		
+		function initHuffmanTbl()
+		{
+			YDC_HT = computeHuffmanTbl(std_dc_luminance_nrcodes,std_dc_luminance_values);
+			UVDC_HT = computeHuffmanTbl(std_dc_chrominance_nrcodes,std_dc_chrominance_values);
+			YAC_HT = computeHuffmanTbl(std_ac_luminance_nrcodes,std_ac_luminance_values);
+			UVAC_HT = computeHuffmanTbl(std_ac_chrominance_nrcodes,std_ac_chrominance_values);
+		}
+	
+		function initCategoryNumber()
+		{
+			var nrlower = 1;
+			var nrupper = 2;
+			for (var cat = 1; cat <= 15; cat++) {
+				//Positive numbers
+				for (var nr = nrlower; nr<nrupper; nr++) {
+					category[32767+nr] = cat;
+					bitcode[32767+nr] = [];
+					bitcode[32767+nr][1] = cat;
+					bitcode[32767+nr][0] = nr;
+				}
+				//Negative numbers
+				for (var nrneg =-(nrupper-1); nrneg<=-nrlower; nrneg++) {
+					category[32767+nrneg] = cat;
+					bitcode[32767+nrneg] = [];
+					bitcode[32767+nrneg][1] = cat;
+					bitcode[32767+nrneg][0] = nrupper-1+nrneg;
+				}
+				nrlower <<= 1;
+				nrupper <<= 1;
+			}
+		}
+		
+		function initRGBYUVTable() {
+			for(var i = 0; i < 256;i++) {
+				RGB_YUV_TABLE[i]      		=  19595 * i;
+				RGB_YUV_TABLE[(i+ 256)>>0] 	=  38470 * i;
+				RGB_YUV_TABLE[(i+ 512)>>0] 	=   7471 * i + 0x8000;
+				RGB_YUV_TABLE[(i+ 768)>>0] 	= -11059 * i;
+				RGB_YUV_TABLE[(i+1024)>>0] 	= -21709 * i;
+				RGB_YUV_TABLE[(i+1280)>>0] 	=  32768 * i + 0x807FFF;
+				RGB_YUV_TABLE[(i+1536)>>0] 	= -27439 * i;
+				RGB_YUV_TABLE[(i+1792)>>0] 	= - 5329 * i;
+			}
+		}
+		
+		// IO functions
+		function writeBits(bs)
+		{
+			var value = bs[0];
+			var posval = bs[1]-1;
+			while ( posval >= 0 ) {
+				if (value & (1 << posval) ) {
+					bytenew |= (1 << bytepos);
+				}
+				posval--;
+				bytepos--;
+				if (bytepos < 0) {
+					if (bytenew == 0xFF) {
+						writeByte(0xFF);
+						writeByte(0);
+					}
+					else {
+						writeByte(bytenew);
+					}
+					bytepos=7;
+					bytenew=0;
+				}
+			}
+		}
+	
+		function writeByte(value)
+		{
+			//byteout.push(clt[value]); // write char directly instead of converting later
+      byteout.push(value);
+		}
+	
+		function writeWord(value)
+		{
+			writeByte((value>>8)&0xFF);
+			writeByte((value   )&0xFF);
+		}
+		
+		// DCT & quantization core
+		function fDCTQuant(data, fdtbl)
+		{
+			var d0, d1, d2, d3, d4, d5, d6, d7;
+			/* Pass 1: process rows. */
+			var dataOff=0;
+			var i;
+			var I8 = 8;
+			var I64 = 64;
+			for (i=0; i<I8; ++i)
+			{
+				d0 = data[dataOff];
+				d1 = data[dataOff+1];
+				d2 = data[dataOff+2];
+				d3 = data[dataOff+3];
+				d4 = data[dataOff+4];
+				d5 = data[dataOff+5];
+				d6 = data[dataOff+6];
+				d7 = data[dataOff+7];
+				
+				var tmp0 = d0 + d7;
+				var tmp7 = d0 - d7;
+				var tmp1 = d1 + d6;
+				var tmp6 = d1 - d6;
+				var tmp2 = d2 + d5;
+				var tmp5 = d2 - d5;
+				var tmp3 = d3 + d4;
+				var tmp4 = d3 - d4;
+	
+				/* Even part */
+				var tmp10 = tmp0 + tmp3;	/* phase 2 */
+				var tmp13 = tmp0 - tmp3;
+				var tmp11 = tmp1 + tmp2;
+				var tmp12 = tmp1 - tmp2;
+	
+				data[dataOff] = tmp10 + tmp11; /* phase 3 */
+				data[dataOff+4] = tmp10 - tmp11;
+	
+				var z1 = (tmp12 + tmp13) * 0.707106781; /* c4 */
+				data[dataOff+2] = tmp13 + z1; /* phase 5 */
+				data[dataOff+6] = tmp13 - z1;
+	
+				/* Odd part */
+				tmp10 = tmp4 + tmp5; /* phase 2 */
+				tmp11 = tmp5 + tmp6;
+				tmp12 = tmp6 + tmp7;
+	
+				/* The rotator is modified from fig 4-8 to avoid extra negations. */
+				var z5 = (tmp10 - tmp12) * 0.382683433; /* c6 */
+				var z2 = 0.541196100 * tmp10 + z5; /* c2-c6 */
+				var z4 = 1.306562965 * tmp12 + z5; /* c2+c6 */
+				var z3 = tmp11 * 0.707106781; /* c4 */
+	
+				var z11 = tmp7 + z3;	/* phase 5 */
+				var z13 = tmp7 - z3;
+	
+				data[dataOff+5] = z13 + z2;	/* phase 6 */
+				data[dataOff+3] = z13 - z2;
+				data[dataOff+1] = z11 + z4;
+				data[dataOff+7] = z11 - z4;
+	
+				dataOff += 8; /* advance pointer to next row */
+			}
+	
+			/* Pass 2: process columns. */
+			dataOff = 0;
+			for (i=0; i<I8; ++i)
+			{
+				d0 = data[dataOff];
+				d1 = data[dataOff + 8];
+				d2 = data[dataOff + 16];
+				d3 = data[dataOff + 24];
+				d4 = data[dataOff + 32];
+				d5 = data[dataOff + 40];
+				d6 = data[dataOff + 48];
+				d7 = data[dataOff + 56];
+				
+				var tmp0p2 = d0 + d7;
+				var tmp7p2 = d0 - d7;
+				var tmp1p2 = d1 + d6;
+				var tmp6p2 = d1 - d6;
+				var tmp2p2 = d2 + d5;
+				var tmp5p2 = d2 - d5;
+				var tmp3p2 = d3 + d4;
+				var tmp4p2 = d3 - d4;
+	
+				/* Even part */
+				var tmp10p2 = tmp0p2 + tmp3p2;	/* phase 2 */
+				var tmp13p2 = tmp0p2 - tmp3p2;
+				var tmp11p2 = tmp1p2 + tmp2p2;
+				var tmp12p2 = tmp1p2 - tmp2p2;
+	
+				data[dataOff] = tmp10p2 + tmp11p2; /* phase 3 */
+				data[dataOff+32] = tmp10p2 - tmp11p2;
+	
+				var z1p2 = (tmp12p2 + tmp13p2) * 0.707106781; /* c4 */
+				data[dataOff+16] = tmp13p2 + z1p2; /* phase 5 */
+				data[dataOff+48] = tmp13p2 - z1p2;
+	
+				/* Odd part */
+				tmp10p2 = tmp4p2 + tmp5p2; /* phase 2 */
+				tmp11p2 = tmp5p2 + tmp6p2;
+				tmp12p2 = tmp6p2 + tmp7p2;
+	
+				/* The rotator is modified from fig 4-8 to avoid extra negations. */
+				var z5p2 = (tmp10p2 - tmp12p2) * 0.382683433; /* c6 */
+				var z2p2 = 0.541196100 * tmp10p2 + z5p2; /* c2-c6 */
+				var z4p2 = 1.306562965 * tmp12p2 + z5p2; /* c2+c6 */
+				var z3p2 = tmp11p2 * 0.707106781; /* c4 */
+	
+				var z11p2 = tmp7p2 + z3p2;	/* phase 5 */
+				var z13p2 = tmp7p2 - z3p2;
+	
+				data[dataOff+40] = z13p2 + z2p2; /* phase 6 */
+				data[dataOff+24] = z13p2 - z2p2;
+				data[dataOff+ 8] = z11p2 + z4p2;
+				data[dataOff+56] = z11p2 - z4p2;
+	
+				dataOff++; /* advance pointer to next column */
+			}
+	
+			// Quantize/descale the coefficients
+			var fDCTQuant;
+			for (i=0; i<I64; ++i)
+			{
+				// Apply the quantization and scaling factor & Round to nearest integer
+				fDCTQuant = data[i]*fdtbl[i];
+				outputfDCTQuant[i] = (fDCTQuant > 0.0) ? ((fDCTQuant + 0.5)|0) : ((fDCTQuant - 0.5)|0);
+				//outputfDCTQuant[i] = fround(fDCTQuant);
+
+			}
+			return outputfDCTQuant;
+		}
+		
+		function writeAPP0()
+		{
+			writeWord(0xFFE0); // marker
+			writeWord(16); // length
+			writeByte(0x4A); // J
+			writeByte(0x46); // F
+			writeByte(0x49); // I
+			writeByte(0x46); // F
+			writeByte(0); // = "JFIF",'\0'
+			writeByte(1); // versionhi
+			writeByte(1); // versionlo
+			writeByte(0); // xyunits
+			writeWord(1); // xdensity
+			writeWord(1); // ydensity
+			writeByte(0); // thumbnwidth
+			writeByte(0); // thumbnheight
+		}
+
+		function writeAPP1(exifBuffer) {
+			if (!exifBuffer) return;
+
+			writeWord(0xFFE1); // APP1 marker
+
+			if (exifBuffer[0] === 0x45 &&
+					exifBuffer[1] === 0x78 &&
+					exifBuffer[2] === 0x69 &&
+					exifBuffer[3] === 0x66) {
+				// Buffer already starts with EXIF, just use it directly
+				writeWord(exifBuffer.length + 2); // length is buffer + length itself!
+			} else {
+				// Buffer doesn't start with EXIF, write it for them
+				writeWord(exifBuffer.length + 5 + 2); // length is buffer + EXIF\0 + length itself!
+				writeByte(0x45); // E
+				writeByte(0x78); // X
+				writeByte(0x69); // I
+				writeByte(0x66); // F
+				writeByte(0); // = "EXIF",'\0'
+			}
+
+			for (var i = 0; i < exifBuffer.length; i++) {
+				writeByte(exifBuffer[i]);
+			}
+		}
+
+		function writeSOF0(width, height)
+		{
+			writeWord(0xFFC0); // marker
+			writeWord(17);   // length, truecolor YUV JPG
+			writeByte(8);    // precision
+			writeWord(height);
+			writeWord(width);
+			writeByte(3);    // nrofcomponents
+			writeByte(1);    // IdY
+			writeByte(0x11); // HVY
+			writeByte(0);    // QTY
+			writeByte(2);    // IdU
+			writeByte(0x11); // HVU
+			writeByte(1);    // QTU
+			writeByte(3);    // IdV
+			writeByte(0x11); // HVV
+			writeByte(1);    // QTV
+		}
+	
+		function writeDQT()
+		{
+			writeWord(0xFFDB); // marker
+			writeWord(132);	   // length
+			writeByte(0);
+			for (var i=0; i<64; i++) {
+				writeByte(YTable[i]);
+			}
+			writeByte(1);
+			for (var j=0; j<64; j++) {
+				writeByte(UVTable[j]);
+			}
+		}
+	
+		function writeDHT()
+		{
+			writeWord(0xFFC4); // marker
+			writeWord(0x01A2); // length
+	
+			writeByte(0); // HTYDCinfo
+			for (var i=0; i<16; i++) {
+				writeByte(std_dc_luminance_nrcodes[i+1]);
+			}
+			for (var j=0; j<=11; j++) {
+				writeByte(std_dc_luminance_values[j]);
+			}
+	
+			writeByte(0x10); // HTYACinfo
+			for (var k=0; k<16; k++) {
+				writeByte(std_ac_luminance_nrcodes[k+1]);
+			}
+			for (var l=0; l<=161; l++) {
+				writeByte(std_ac_luminance_values[l]);
+			}
+	
+			writeByte(1); // HTUDCinfo
+			for (var m=0; m<16; m++) {
+				writeByte(std_dc_chrominance_nrcodes[m+1]);
+			}
+			for (var n=0; n<=11; n++) {
+				writeByte(std_dc_chrominance_values[n]);
+			}
+	
+			writeByte(0x11); // HTUACinfo
+			for (var o=0; o<16; o++) {
+				writeByte(std_ac_chrominance_nrcodes[o+1]);
+			}
+			for (var p=0; p<=161; p++) {
+				writeByte(std_ac_chrominance_values[p]);
+			}
+		}
+		
+		function writeCOM(comments)
+		{
+			if (typeof comments === "undefined" || comments.constructor !== Array) return;
+			comments.forEach(e => {
+				if (typeof e !== "string") return;
+				writeWord(0xFFFE); // marker
+				var l = e.length;
+				writeWord(l + 2); // length itself as well
+				var i;
+				for (i = 0; i < l; i++)
+					writeByte(e.charCodeAt(i));
+			});
+		}
+	
+		function writeSOS()
+		{
+			writeWord(0xFFDA); // marker
+			writeWord(12); // length
+			writeByte(3); // nrofcomponents
+			writeByte(1); // IdY
+			writeByte(0); // HTY
+			writeByte(2); // IdU
+			writeByte(0x11); // HTU
+			writeByte(3); // IdV
+			writeByte(0x11); // HTV
+			writeByte(0); // Ss
+			writeByte(0x3f); // Se
+			writeByte(0); // Bf
+		}
+		
+		function processDU(CDU, fdtbl, DC, HTDC, HTAC){
+			var EOB = HTAC[0x00];
+			var M16zeroes = HTAC[0xF0];
+			var pos;
+			var I16 = 16;
+			var I63 = 63;
+			var I64 = 64;
+			var DU_DCT = fDCTQuant(CDU, fdtbl);
+			//ZigZag reorder
+			for (var j=0;j<I64;++j) {
+				DU[ZigZag[j]]=DU_DCT[j];
+			}
+			var Diff = DU[0] - DC; DC = DU[0];
+			//Encode DC
+			if (Diff==0) {
+				writeBits(HTDC[0]); // Diff might be 0
+			} else {
+				pos = 32767+Diff;
+				writeBits(HTDC[category[pos]]);
+				writeBits(bitcode[pos]);
+			}
+			//Encode ACs
+			var end0pos = 63; // was const... which is crazy
+			for (; (end0pos>0)&&(DU[end0pos]==0); end0pos--) {};
+			//end0pos = first element in reverse order !=0
+			if ( end0pos == 0) {
+				writeBits(EOB);
+				return DC;
+			}
+			var i = 1;
+			var lng;
+			while ( i <= end0pos ) {
+				var startpos = i;
+				for (; (DU[i]==0) && (i<=end0pos); ++i) {}
+				var nrzeroes = i-startpos;
+				if ( nrzeroes >= I16 ) {
+					lng = nrzeroes>>4;
+					for (var nrmarker=1; nrmarker <= lng; ++nrmarker)
+						writeBits(M16zeroes);
+					nrzeroes = nrzeroes&0xF;
+				}
+				pos = 32767+DU[i];
+				writeBits(HTAC[(nrzeroes<<4)+category[pos]]);
+				writeBits(bitcode[pos]);
+				i++;
+			}
+			if ( end0pos != I63 ) {
+				writeBits(EOB);
+			}
+			return DC;
+		}
+
+		function initCharLookupTable(){
+			var sfcc = String.fromCharCode;
+			for(var i=0; i < 256; i++){ ///// ACHTUNG // 255
+				clt[i] = sfcc(i);
+			}
+		}
+		
+		this.encode = function(image,quality) // image data object
+		{
+			var time_start = new Date().getTime();
+			
+			if(quality) setQuality(quality);
+			
+			// Initialize bit writer
+			byteout = new Array();
+			bytenew=0;
+			bytepos=7;
+	
+			// Add JPEG headers
+			writeWord(0xFFD8); // SOI
+			writeAPP0();
+			writeCOM(image.comments);
+			writeAPP1(image.exifBuffer);
+			writeDQT();
+			writeSOF0(image.width,image.height);
+			writeDHT();
+			writeSOS();
+
+	
+			// Encode 8x8 macroblocks
+			var DCY=0;
+			var DCU=0;
+			var DCV=0;
+			
+			bytenew=0;
+			bytepos=7;
+			
+			
+			this.encode.displayName = "_encode_";
+
+			var imageData = image.data;
+			var width = image.width;
+			var height = image.height;
+
+			var quadWidth = width*4;
+			var tripleWidth = width*3;
+			
+			var x, y = 0;
+			var r, g, b;
+			var start,p, col,row,pos;
+			while(y < height){
+				x = 0;
+				while(x < quadWidth){
+				start = quadWidth * y + x;
+				p = start;
+				col = -1;
+				row = 0;
+				
+				for(pos=0; pos < 64; pos++){
+					row = pos >> 3;// /8
+					col = ( pos & 7 ) * 4; // %8
+					p = start + ( row * quadWidth ) + col;		
+					
+					if(y+row >= height){ // padding bottom
+						p-= (quadWidth*(y+1+row-height));
+					}
+
+					if(x+col >= quadWidth){ // padding right	
+						p-= ((x+col) - quadWidth +4)
+					}
+					
+					r = imageData[ p++ ];
+					g = imageData[ p++ ];
+					b = imageData[ p++ ];
+					
+					
+					/* // calculate YUV values dynamically
+					YDU[pos]=((( 0.29900)*r+( 0.58700)*g+( 0.11400)*b))-128; //-0x80
+					UDU[pos]=(((-0.16874)*r+(-0.33126)*g+( 0.50000)*b));
+					VDU[pos]=((( 0.50000)*r+(-0.41869)*g+(-0.08131)*b));
+					*/
+					
+					// use lookup table (slightly faster)
+					YDU[pos] = ((RGB_YUV_TABLE[r]             + RGB_YUV_TABLE[(g +  256)>>0] + RGB_YUV_TABLE[(b +  512)>>0]) >> 16)-128;
+					UDU[pos] = ((RGB_YUV_TABLE[(r +  768)>>0] + RGB_YUV_TABLE[(g + 1024)>>0] + RGB_YUV_TABLE[(b + 1280)>>0]) >> 16)-128;
+					VDU[pos] = ((RGB_YUV_TABLE[(r + 1280)>>0] + RGB_YUV_TABLE[(g + 1536)>>0] + RGB_YUV_TABLE[(b + 1792)>>0]) >> 16)-128;
+
+				}
+				
+				DCY = processDU(YDU, fdtbl_Y, DCY, YDC_HT, YAC_HT);
+				DCU = processDU(UDU, fdtbl_UV, DCU, UVDC_HT, UVAC_HT);
+				DCV = processDU(VDU, fdtbl_UV, DCV, UVDC_HT, UVAC_HT);
+				x+=32;
+				}
+				y+=8;
+			}
+			
+			
+			////////////////////////////////////////////////////////////////
+	
+			// Do the bit alignment of the EOI marker
+			if ( bytepos >= 0 ) {
+				var fillbits = [];
+				fillbits[1] = bytepos+1;
+				fillbits[0] = (1<<(bytepos+1))-1;
+				writeBits(fillbits);
+			}
+	
+			writeWord(0xFFD9); //EOI
+
+			if (typeof module === 'undefined') return new Uint8Array(byteout);
+      return Buffer.from(byteout);
+
+			var jpegDataUri = 'data:image/jpeg;base64,' + btoa(byteout.join(''));
+			
+			byteout = [];
+			
+			// benchmarking
+			var duration = new Date().getTime() - time_start;
+    		//console.log('Encoding time: '+ duration + 'ms');
+    		//
+			
+			return jpegDataUri			
+	}
+	
+	function setQuality(quality){
+		if (quality <= 0) {
+			quality = 1;
+		}
+		if (quality > 100) {
+			quality = 100;
+		}
+		
+		if(currentQuality == quality) return // don't recalc if unchanged
+		
+		var sf = 0;
+		if (quality < 50) {
+			sf = Math.floor(5000 / quality);
+		} else {
+			sf = Math.floor(200 - quality*2);
+		}
+		
+		initQuantTables(sf);
+		currentQuality = quality;
+		//console.log('Quality set to: '+quality +'%');
+	}
+	
+	function init(){
+		var time_start = new Date().getTime();
+		if(!quality) quality = 50;
+		// Create tables
+		initCharLookupTable()
+		initHuffmanTbl();
+		initCategoryNumber();
+		initRGBYUVTable();
+		
+		setQuality(quality);
+		var duration = new Date().getTime() - time_start;
+    	//console.log('Initialization '+ duration + 'ms');
+	}
+	
+	init();
+	
+};
+
+if (typeof module !== 'undefined') {
+	module.exports = encode;
+} else if (typeof window !== 'undefined') {
+	window['jpeg-js'] = window['jpeg-js'] || {};
+	window['jpeg-js'].encode = encode;
+}
+
+function encode(imgData, qu) {
+  if (typeof qu === 'undefined') qu = 50;
+  var encoder = new JPEGEncoder(qu);
+	var data = encoder.encode(imgData, qu);
+  return {
+    data: data,
+    width: imgData.width,
+    height: imgData.height,
+  };
+}
+
+// helper function to get the imageData of an existing image on the current page.
+function getImageDataFromImage(idOrElement){
+	var theImg = (typeof(idOrElement)=='string')? document.getElementById(idOrElement):idOrElement;
+	var cvs = document.createElement('canvas');
+	cvs.width = theImg.width;
+	cvs.height = theImg.height;
+	var ctx = cvs.getContext("2d");
+	ctx.drawImage(theImg,0,0);
+	
+	return (ctx.getImageData(0, 0, cvs.width, cvs.height));
+}
+
+</script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const LS = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+const API = "https://generativelanguage.googleapis.com/v1beta/interactions", MODEL = "gemini-nano-banana-3";
+const RATIOS = [16 / 9, 3 / 2, 4 / 3, 5 / 4, 1, 4 / 5, 3 / 4, 2 / 3, 9 / 16], MASK_LONG = 1024, MASK_MAX_PX = 4150000;
+const END = "Do not change anything else in the image.";
+const FACADE = "Redesign only the building facade inside the masked area so that it follows the facade design {ref}. Keep this building's real geometry: its outline, length, height, roof line, corners and its perspective in this photo stay exactly the same. Do not resize, stretch, squash, shorten or move the building, and do not copy the reference building's proportions or size. Adapt the design to this building's dimensions instead: when this facade is longer or taller than the reference, continue the design by repeating its modules (cladding panels, bays, windows, pilasters, horizontal bands, canopies, signage zones) at their natural size and with a regular rhythm until the whole facade is covered; when it is shorter or lower, use fewer modules. Never stretch a single element to fill the space, and keep the same proportions of each element as in the reference. Keep entrances, doors and gates where the existing building has them, restyled to match the new design. Match this photo's viewpoint, perspective, lighting direction, shadows and weather, so the result looks like a real photograph of the finished building. The new facade is newly built and clean. " + END;
+const ROLE_FACADE = "Image {n} is the reference building: use only its facade design (cladding materials, colors, panel and joint layout, window and door style, trims, canopies); ignore its size, proportions, viewpoint, surroundings, people, vehicles and sky.";
+
+// ---------------------------------------------------------------- WebGL
+const cv = $("gl"), gl = cv.getContext("webgl2", { preserveDrawingBuffer: false, antialias: false });
+if (!gl) { $("none").textContent = "Browserul nu are WebGL 2. Actualizează iPadOS / Safari."; throw new Error("fara webgl2"); }
+const MAXT = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+const VS = `#version 300 es
+in vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }`;
+const FS = `#version 300 es
+precision highp float;
+uniform sampler2D img, res, msk;
+uniform int mode;          // 0 ecran 360, 1 ieșire 360 (panorama întreagă), 2 extragere vedere 360, 3 ecran poză, 4 ieșire poză
+uniform vec2 sz;           // mărimea țintei (pixeli)
+uniform vec4 cam;          // yaw, pitch, tanHalf, aspect (camera ecranului sau a extragerii)
+uniform vec4 rv;           // vederea rezultatului: yaw, pitch, tanHalf, aspect
+uniform int hasRes;
+uniform vec4 uFlat;        // poză pe ecran: x0, y0, w, h în pixeli de ecran (sus-stânga)
+out vec4 o;
+const float PI = 3.14159265358979;
+vec3 dirOf(vec4 c, float u, float v){
+  vec3 d = normalize(vec3(u * c.z * c.w, -v * c.z, 1.0));
+  float sp = sin(c.y), cp = cos(c.y);
+  d = vec3(d.x, cp * d.y - sp * d.z, sp * d.y + cp * d.z);
+  float sy = sin(c.x), cy = cos(c.x);
+  return vec3(cy * d.x + sy * d.z, d.y, -sy * d.x + cy * d.z);
+}
+vec2 eqr(vec3 d){ return vec2(atan(d.x, d.z) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(-d.y, -1.0, 1.0)) / PI); }
+vec4 blendRes(vec4 base, vec3 d){
+  if (hasRes == 0) return base;
+  float sy = sin(rv.x), cy = cos(rv.x);
+  vec3 a = vec3(cy * d.x - sy * d.z, d.y, sy * d.x + cy * d.z);
+  float sp = sin(rv.y), cp = cos(rv.y);
+  a = vec3(a.x, cp * a.y + sp * a.z, -sp * a.y + cp * a.z);
+  if (a.z <= 1e-4) return base;
+  vec2 uv = vec2(a.x / a.z / (rv.z * rv.w), -a.y / a.z / rv.z);
+  if (abs(uv.x) >= 1.0 || abs(uv.y) >= 1.0) return base;
+  vec2 t = vec2((uv.x + 1.0) * 0.5, (1.0 - uv.y) * 0.5);
+  float al = texture(msk, t).r;
+  return mix(base, texture(res, t), al);
+}
+void main(){
+  vec2 f = gl_FragCoord.xy;
+  if (mode == 0) {
+    float u = f.x / sz.x * 2.0 - 1.0, v = f.y / sz.y * 2.0 - 1.0;
+    vec3 d = dirOf(cam, u, v);
+    o = blendRes(texture(img, eqr(d)), d);
+  } else if (mode == 1) {
+    float lon = (f.x / sz.x - 0.5) * 2.0 * PI, lat = (0.5 - f.y / sz.y) * PI;
+    vec3 d = vec3(cos(lat) * sin(lon), -sin(lat), cos(lat) * cos(lon));
+    o = blendRes(textureLod(img, vec2(f.x / sz.x, f.y / sz.y), 0.0), d);
+  } else if (mode == 2) {
+    float u = f.x / sz.x * 2.0 - 1.0, v = 1.0 - f.y / sz.y * 2.0;
+    o = textureLod(img, eqr(dirOf(cam, u, v)), 0.0);
+  } else if (mode == 3) {
+    vec2 s = vec2(f.x, sz.y - f.y);
+    vec2 t = (s - uFlat.xy) / uFlat.zw;
+    if (t.x < 0.0 || t.y < 0.0 || t.x > 1.0 || t.y > 1.0) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    vec4 b = texture(img, t);
+    if (hasRes == 1) b = mix(b, texture(res, t), texture(msk, t).r);
+    o = b;
+  } else {
+    vec2 t = f / sz;
+    vec4 b = textureLod(img, t, 0.0);
+    if (hasRes == 1) b = mix(b, textureLod(res, t, 0.0), textureLod(msk, t, 0.0).r);
+    o = b;
+  }
+}`;
+function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr);
+const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+const pl = gl.getAttribLocation(pr, "p"); gl.enableVertexAttribArray(pl); gl.vertexAttribPointer(pl, 2, gl.FLOAT, false, 0, 0);
+const U = {}; for (const n of ["img", "res", "msk", "mode", "sz", "cam", "rv", "hasRes", "uFlat"]) U[n] = gl.getUniformLocation(pr, n);
+gl.uniform1i(U.img, 0); gl.uniform1i(U.res, 1); gl.uniform1i(U.msk, 2);
+const texImg = gl.createTexture(), texRes = gl.createTexture(), texMsk = gl.createTexture();
+function upload(unit, tex, src, wrap, mip) {
+  gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  if (mip) { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }
+  else gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+}
+
+// ---------------------------------------------------------------- stare
+const S = { files: [], sel: -1, cur: null, yaw: 0, pitch: 0, fov: 80, fz: 1, fx: 0.5, fy: 0.5, dirty: true,
+  ai: false, tool: "move", paths: [], refs: [], results: [], shown: -1, after: true, busy: false, frame: null, ratio: 16 / 9, counter: {} };
+const stage = $("stage"), ov = $("ov"), octx = ov.getContext("2d");
+let W = 1, H = 1, DPR = 1;
+function resize() {
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = stage.clientWidth; H = stage.clientHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  ov.width = cv.width; ov.height = cv.height;
+  if (S.ai) layoutFrame();
+  S.dirty = true; paintOv();
+}
+new ResizeObserver(resize).observe(stage);
+
+function photoRect() { // poza obișnuită pe ecran (pixeli CSS)
+  const c = S.cur; if (!c) return { x: 0, y: 0, w: 1, h: 1 };
+  const fit = Math.min((W - 24) / c.w, (H - 24) / c.h) * S.fz;
+  const w = c.w * fit, h = c.h * fit;
+  return { x: W / 2 - S.fx * w, y: H / 2 - S.fy * h, w, h };
+}
+function draw() {
+  S.dirty = false;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, cv.width, cv.height);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  if (!S.cur) return;
+  const r = S.shown >= 0 && S.after ? S.results[S.shown] : null;
+  gl.uniform1i(U.hasRes, r ? 1 : 0);
+  if (r && r.view) gl.uniform4f(U.rv, r.view.yaw, r.view.pitch, r.view.tanHalf, r.view.aspect);
+  gl.uniform2f(U.sz, cv.width, cv.height);
+  if (S.cur.is360) {
+    gl.uniform1i(U.mode, 0);
+    gl.uniform4f(U.cam, S.yaw, S.pitch, Math.tan((S.fov * Math.PI) / 360), W / H);
+  } else {
+    const p = photoRect();
+    gl.uniform1i(U.mode, 3);
+    gl.uniform4f(U.uFlat, p.x * DPR, p.y * DPR, p.w * DPR, p.h * DPR);
+  }
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+// WebKit (Safari) poate afișa cu un cadru în urmă: după fiecare desen mai desenăm o dată
+let again = 0;
+(function loop() { if (S.dirty) { draw(); again = 2; } else if (again > 0) { again--; draw(); } requestAnimationFrame(loop); })();
+
+// ---------------------------------------------------------------- fișiere
+$("open").onclick = () => $("fileIn").click();
+$("fileIn").onchange = (e) => {
+  for (const f of e.target.files) S.files.push({ file: f, name: f.name, url: URL.createObjectURL(f) });
+  e.target.value = ""; renderList();
+  if (S.sel < 0 && S.files.length) openItem(0);
+};
+function renderList() {
+  $("emptyHint").classList.toggle("hidden", S.files.length > 0);
+  $("list").innerHTML = S.files.map((f, i) => `<div class="it${i === S.sel ? " on" : ""}" data-i="${i}"><img loading="lazy" alt=""><span></span></div>`).join("");
+  [...$("list").children].forEach((d, i) => { d.querySelector("img").src = S.files[i].url; d.querySelector("span").textContent = S.files[i].name; d.onclick = () => openItem(i); });
+}
+async function readView(file) { // vederea salvată de 360 Viewer (V360:Yaw/Pitch/Fov în XMP)
+  try {
+    const t = new TextDecoder("latin1").decode(await file.slice(0, 131072).arrayBuffer());
+    const g = (k) => { const m = new RegExp("V360:" + k + '="(-?[0-9.]+)"').exec(t); return m ? +m[1] : null; };
+    const y = g("Yaw"), p = g("Pitch"), f = g("Fov");
+    return y == null ? null : { yaw: (y * Math.PI) / 180, pitch: (p * Math.PI) / 180, fov: f || 80 };
+  } catch { return null; }
+}
+async function loadBitmap(blob) {
+  let b = await createImageBitmap(blob);
+  if (Math.max(b.width, b.height) > MAXT) { // prea mare pentru placa video: micșorăm
+    const k = MAXT / Math.max(b.width, b.height);
+    try { const s = await createImageBitmap(blob, { resizeWidth: Math.floor(b.width * k), resizeHeight: Math.floor(b.height * k), resizeQuality: "high" }); b.close(); b = s; }
+    catch { throw new Error("Poza e prea mare pentru placa video a tabletei (" + b.width + "×" + b.height + ")."); }
+  }
+  return b;
+}
+async function openItem(i) {
+  if (S.busy) return;
+  const f = S.files[i]; if (!f) return;
+  busy("Deschid " + f.name + "…");
+  try {
+    const bmp = await loadBitmap(f.file);
+    if (S.cur && S.cur.bmp) S.cur.bmp.close();
+    const is360 = Math.abs(bmp.width / bmp.height - 2) < 0.03;
+    S.cur = { name: f.name, file: f.file, bmp, w: bmp.width, h: bmp.height, is360 };
+    upload(0, texImg, bmp, is360, true);
+    S.sel = i; S.paths = []; S.results = []; S.shown = -1; S.fz = 1; S.fx = 0.5; S.fy = 0.5;
+    const v = is360 ? await readView(f.file) : null;
+    S.yaw = v ? v.yaw : 0; S.pitch = v ? v.pitch : 0; S.fov = v ? v.fov : 80;
+    $("title").textContent = f.name + (is360 ? " · 360" : "");
+    $("none").classList.add("hidden"); $("tAi").classList.remove("hidden");
+    renderList(); renderRes(); if (S.ai) { layoutFrame(); refresh(); }
+    if (innerWidth <= 900) document.body.classList.add("noside");
+  } catch (e) { say(String(e.message || e), true); }
+  busy(""); S.dirty = true; paintOv();
+}
+$("tSide").onclick = () => document.body.classList.toggle("noside");
+
+// ---------------------------------------------------------------- gesturi
+const pts = new Map(); let g0 = null, lassoPts = null;
+stage.addEventListener("pointerdown", (e) => {
+  if (!S.cur || e.target.closest("button")) return;
+  try { stage.setPointerCapture(e.pointerId); } catch {}
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const p = local(e);
+  if (S.ai && S.tool === "lasso" && pts.size === 1 && S.shown < 0 && inFrame(p)) { lassoPts = [norm(p)]; return; }
+  lassoPts = null; g0 = gestureState();
+});
+stage.addEventListener("pointermove", (e) => {
+  if (!pts.has(e.pointerId)) return;
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (lassoPts) { const q = norm(local(e)), l = lassoPts[lassoPts.length - 1]; if (Math.hypot((q[0] - l[0]) * S.frame.w, (q[1] - l[1]) * S.frame.h) > 3) lassoPts.push(q); paintOv(); return; }
+  if (!g0) return;
+  const g = gestureState();
+  if (S.ai && S.paths.length && S.shown < 0) { S.paths = []; say("Ai mișcat vederea: zona marcată s-a șters. Marchează din nou cu Lasou."); paintOv(); refresh(); }
+  if (S.cur.is360) {
+    if (g.n === 1 && g0.n === 1) {
+      const k = (2 * Math.tan((S.fov * Math.PI) / 360)) / H;
+      S.yaw = g0.yaw - (g.cx - g0.cx) * k; S.pitch = Math.max(-1.55, Math.min(1.55, g0.pitch + (g.cy - g0.cy) * k));
+    } else if (g.n === 2 && g0.n === 2) S.fov = Math.max(15, Math.min(120, g0.fov * (g0.d / Math.max(10, g.d))));
+    else g0 = g;
+  } else {
+    const r = photoRect();
+    if (g.n === 1 && g0.n === 1) { S.fx = g0.fx - (g.cx - g0.cx) / r.w; S.fy = g0.fy - (g.cy - g0.cy) / r.h; }
+    else if (g.n === 2 && g0.n === 2) S.fz = Math.max(1, Math.min(12, g0.fz * (g.d / Math.max(10, g0.d))));
+    else g0 = g;
+    if (S.ai) { S.fz = 1; S.fx = 0.5; S.fy = 0.5; }
+  }
+  S.dirty = true;
+});
+const up = (e) => {
+  pts.delete(e.pointerId);
+  if (lassoPts) { if (lassoPts.length > 2) S.paths.push(lassoPts); lassoPts = null; paintOv(); refresh(); return; }
+  g0 = pts.size ? gestureState() : null;
+};
+stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
+stage.addEventListener("wheel", (e) => { if (!S.cur) return; e.preventDefault(); const k = Math.exp(Math.max(-0.4, Math.min(0.4, e.deltaY * (e.ctrlKey ? 0.012 : 0.002)))); if (S.cur.is360) S.fov = Math.max(15, Math.min(120, S.fov * k)); else if (!S.ai) S.fz = Math.max(1, Math.min(12, S.fz / k)); S.dirty = true; }, { passive: false });
+stage.addEventListener("dblclick", () => { if (!S.cur || S.ai) return; S.fz = 1; S.fx = 0.5; S.fy = 0.5; S.fov = 80; S.dirty = true; });
+function gestureState() {
+  const a = [...pts.values()], n = a.length;
+  const cx = a.reduce((s, p) => s + p.x, 0) / n, cy = a.reduce((s, p) => s + p.y, 0) / n;
+  const d = n > 1 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) : 0;
+  return { n, cx, cy, d, yaw: S.yaw, pitch: S.pitch, fov: S.fov, fz: S.fz, fx: S.fx, fy: S.fy };
+}
+function local(e) { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+function inFrame(p) { const f = S.frame; return f && p.x >= f.x && p.y >= f.y && p.x <= f.x + f.w && p.y <= f.y + f.h; }
+function norm(p) { const f = S.frame; return [Math.max(0, Math.min(1, (p.x - f.x) / f.w)), Math.max(0, Math.min(1, (p.y - f.y) / f.h))]; }
+
+// ---------------------------------------------------------------- cadrul și masca
+function layoutFrame() {
+  if (!S.cur) return;
+  if (!S.cur.is360) { S.fz = 1; S.fx = 0.5; S.fy = 0.5; const r = photoRect(); S.frame = { x: r.x, y: r.y, w: r.w, h: r.h }; S.ratio = S.cur.w / S.cur.h; return; }
+  const a = W / H;
+  S.ratio = RATIOS.reduce((b, r) => (Math.abs(Math.log(r / a)) < Math.abs(Math.log(b / a)) ? r : b), RATIOS[0]);
+  let w = W - 24, h = w / S.ratio; if (h > H - 24) { h = H - 24; w = h * S.ratio; }
+  S.frame = { x: (W - w) / 2, y: (H - h) / 2, w, h };
+}
+function frameView() {
+  if (!S.cur.is360) return null;
+  return { yaw: S.yaw, pitch: S.pitch, tanHalf: (Math.tan((S.fov * Math.PI) / 360) * S.frame.h) / H, aspect: S.frame.w / S.frame.h };
+}
+function paintOv() {
+  octx.setTransform(DPR, 0, 0, DPR, 0, 0); octx.clearRect(0, 0, W, H);
+  if (!S.ai || !S.frame || S.shown >= 0) return;
+  const f = S.frame;
+  octx.fillStyle = "rgba(0,0,0,.45)";
+  octx.beginPath(); octx.rect(0, 0, W, H); octx.rect(f.x, f.y, f.w, f.h); octx.fill("evenodd");
+  octx.strokeStyle = "rgba(255,255,255,.8)"; octx.lineWidth = 1; octx.strokeRect(f.x + 0.5, f.y + 0.5, f.w - 1, f.h - 1);
+  const all = lassoPts ? [...S.paths, lassoPts] : S.paths;
+  octx.fillStyle = "rgba(91,157,255,.45)"; octx.strokeStyle = "#5b9dff"; octx.lineWidth = 2;
+  for (const p of all) {
+    octx.beginPath(); p.forEach(([u, v], i) => (i ? octx.lineTo : octx.moveTo).call(octx, f.x + u * f.w, f.y + v * f.h)); octx.closePath();
+    if (p !== lassoPts) octx.fill(); octx.stroke();
+  }
+}
+function maskCanvas(w, h) { // alb = zona de schimbat
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, w, h); x.fillStyle = "#fff";
+  for (const p of S.paths) { x.beginPath(); p.forEach(([u, v], i) => (i ? x.lineTo : x.moveTo).call(x, u * w, v * h)); x.closePath(); x.fill(); }
+  return c;
+}
+function softAlpha(mask, feather) { // margine moale: estompare (3 treceri de medie) + curbă, ca în aplicația de PC
+  const w = mask.width, h = mask.height, d = mask.getContext("2d").getImageData(0, 0, w, h);
+  let a = new Float32Array(w * h); for (let i = 0; i < w * h; i++) a[i] = d.data[i * 4] / 255;
+  const r = Math.max(0, Math.round(feather));
+  if (r > 0) {
+    const t = new Float32Array(w * h);
+    const pass = (src, dst, horiz) => {
+      const n = horiz ? w : h, m = horiz ? h : w;
+      for (let j = 0; j < m; j++) {
+        let s = 0; const at = (i) => (horiz ? j * w + Math.min(n - 1, Math.max(0, i)) : Math.min(n - 1, Math.max(0, i)) * w + j);
+        for (let i = -r; i <= r; i++) s += src[at(i)];
+        for (let i = 0; i < n; i++) { dst[horiz ? j * w + i : i * w + j] = s / (2 * r + 1); s += src[at(i + r + 1)] - src[at(i - r)]; }
+      }
+    };
+    for (let k = 0; k < 3; k++) { pass(a, t, true); pass(t, a, false); }
+    for (let i = 0; i < w * h; i++) { const x = Math.max(0, Math.min(1, (a[i] - 0.08) / 0.55)); a[i] = x * x * (3 - 2 * x); }
+  }
+  const o = document.createElement("canvas"); o.width = w; o.height = h;
+  const ox = o.getContext("2d"), od = ox.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) { const v = Math.round(a[i] * 255); od.data[i * 4] = od.data[i * 4 + 1] = od.data[i * 4 + 2] = v; od.data[i * 4 + 3] = 255; }
+  ox.putImageData(od, 0, 0); return o;
+}
+
+// ---------------------------------------------------------------- randare în afara ecranului
+function renderTo(w, h, setup) { // întoarce pixelii RGBA, primul rând = sus
+  const fbt = gl.createTexture(); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, fbt);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fbt, 0);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error("Placa video nu poate face o imagine de " + w + "×" + h + ".");
+  gl.viewport(0, 0, w, h); gl.uniform2f(U.sz, w, h); setup(); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  const out = new Uint8Array(w * h * 4), step = Math.max(1, Math.floor(4194304 / (w * 4)));
+  for (let y = 0; y < h; y += step) { const n = Math.min(step, h - y); gl.readPixels(0, y, w, n, gl.RGBA, gl.UNSIGNED_BYTE, out.subarray(y * w * 4, (y + n) * w * 4)); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteTexture(fbt);
+  S.dirty = true; return out;
+}
+function pixelsToCanvas(px, w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(px.buffer), w, h), 0, 0); return c; }
+function b64(c, mime, q) { return c.toDataURL(mime, q).split(",")[1]; }
+
+// ---------------------------------------------------------------- panoul AI
+$("tAi").onclick = () => toggleAi(!S.ai);
+$("aiClose").onclick = () => toggleAi(false);
+function toggleAi(on) {
+  if (S.busy) return;
+  S.ai = on; $("ai").classList.toggle("hidden", !on); $("tAi").classList.toggle("on", on);
+  S.shown = -1; S.after = true; S.paths = [];
+  requestAnimationFrame(() => { resize(); layoutFrame(); setTool(on ? "lasso" : "move"); paintOv(); refresh(); renderRes(); });
+}
+$("tools").onclick = (e) => { const t = e.target.dataset.t; if (t) setTool(t); };
+function setTool(t) {
+  S.tool = t;
+  for (const b of $("tools").children) b.classList.toggle("on", b.dataset.t === t);
+  $("toolHint").textContent = t === "move" ? (S.cur && S.cur.is360 ? "Rotește și apropie până clădirea încape în cadru." : "La poze, cadrul e toată poza.") : "Desenează cu degetul sau creionul conturul fațadei.";
+}
+$("clr").onclick = () => { S.paths = []; paintOv(); refresh(); };
+$("addRef").onclick = () => $("refIn").click();
+$("refIn").onchange = async (e) => {
+  for (const f of e.target.files) {
+    try {
+      const b = await createImageBitmap(f), k = Math.min(1, 1536 / Math.max(b.width, b.height));
+      const c = document.createElement("canvas"); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
+      c.getContext("2d").drawImage(b, 0, 0, c.width, c.height); b.close();
+      S.refs.push({ file: f, name: f.name, data: b64(c, "image/jpeg", 0.92), thumb: c.toDataURL("image/jpeg", 0.7), on: true });
+    } catch { say("Nu pot citi " + f.name, true); }
+  }
+  e.target.value = ""; renderRefs(); refresh();
+};
+function renderRefs() {
+  $("refs").innerHTML = S.refs.map((r, i) => `<div class="ref${r.on ? " on" : " off"}" data-i="${i}"><img alt=""><button class="x" data-x="${i}">×</button></div>`).join("");
+  [...$("refs").children].forEach((d, i) => { d.querySelector("img").src = S.refs[i].thumb; d.onclick = (e) => { if (e.target.dataset.x != null) S.refs.splice(i, 1); else S.refs[i].on = !S.refs[i].on; renderRefs(); refresh(); }; });
+}
+const key = () => LS.get("v360w.key") || "";
+$("keySave").onclick = () => { const k = $("key").value.trim(); if (k) { LS.set("v360w.key", k); $("key").value = ""; } refresh(); };
+$("fake").checked = LS.get("v360w.fake") === "1";
+$("fake").onchange = () => { LS.set("v360w.fake", $("fake").checked ? "1" : "0"); refresh(); };
+$("keepRef").checked = LS.get("v360w.keepRef") !== "0";
+$("keepRef").onchange = () => LS.set("v360w.keepRef", $("keepRef").checked ? "1" : "0");
+for (const id of ["batch", "size"]) $(id).onchange = refresh;
+function checked() { return S.refs.filter((r) => r.on); }
+function refresh() {
+  const fake = $("fake").checked, k = key();
+  $("keyBox").classList.toggle("hidden", !!k || fake);
+  const res = S.shown >= 0;
+  $("edit").classList.toggle("hidden", res);
+  $("ab").classList.toggle("hidden", !res);
+  $("ab").textContent = S.after ? "Arată originalul" : "Arată rezultatul";
+  const n = $("batch").checked ? Math.max(1, checked().length) : 1;
+  const per = +$("size").value > 1024 ? 0.07 : 0.05;
+  $("cost").textContent = fake ? "Probă, fără cost" : "Cost aproximativ: " + (n * per).toFixed(2).replace(".", ",") + " $" + (n > 1 ? " (" + n + " generări)" : "");
+  let why = "";
+  if (res) why = "";
+  else if (!S.cur) why = "Deschide o poză.";
+  else if (!S.paths.length) why = "Marchează fațada cu Lasou.";
+  else if (!checked().length) why = "Adaugă cel puțin o fațadă-exemplu.";
+  else if (!k && !fake) why = "Pune cheia Gemini.";
+  $("go").textContent = res ? "Înapoi la marcare" : "Generează";
+  $("go").disabled = S.busy || (!res && !!why);
+  if (!S.busy && !res) { if (why) say(why); else if (!$("msg").classList.contains("err")) say(""); }
+}
+$("go").onclick = () => { if (S.shown >= 0) { S.shown = -1; S.after = true; S.dirty = true; paintOv(); refresh(); renderRes(); } else generate(); };
+$("ab").onclick = () => { S.after = !S.after; S.dirty = true; refresh(); };
+function say(t, err) { $("msg").textContent = t || ""; $("msg").classList.toggle("err", !!err); }
+function busy(t) { $("busy").textContent = t || ""; $("busy").classList.toggle("hidden", !t); }
+
+function prompt(nRefs) {
+  const parts = ["Image 1 is the scene to edit.", "Image 2 is the mask: only its white area may change."];
+  for (let i = 0; i < nRefs; i++) parts.push(ROLE_FACADE.replace("{n}", 3 + i));
+  const t = $("txt").value.trim().replace(/\.+$/, "");
+  return parts.join(" ") + "\n\n" + FACADE.replace("{ref}", "of the reference building shown in image 3") + (t ? " Also: " + t : "");
+}
+function firstImage(j) {
+  for (const s of j.steps || []) if (s.type === "model_output") for (const b of s.content || []) if (b.type === "image" && b.data) return b.data;
+  for (const b of j.outputs || []) if (b.type === "image" && b.data) return b.data;
+  if (j.output_image && j.output_image.data) return j.output_image.data;
+  for (const c of j.candidates || []) for (const p of (c.content && c.content.parts) || []) { const d = p.inlineData || p.inline_data; if (d && d.data) return d.data; }
+  return null;
+}
+function costOf(u) {
+  if (!u || u.total_input_tokens == null) return null;
+  let c = u.total_input_tokens * 1.5 + (u.total_thought_tokens || 0) * 7.5;
+  for (const d of u.output_tokens_by_modality || []) c += (d.tokens || 0) * (String(d.modality).toLowerCase() === "image" ? 30 : 7.5);
+  return c / 1e6;
+}
+async function callGemini(body) {
+  let r;
+  try { r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key() }, body: JSON.stringify(body) }); }
+  catch (e) { throw new Error("Nu am putut ajunge la Gemini (internet?): " + e.message); }
+  const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch {}
+  if (Array.isArray(j)) j = j[0];
+  if (!r.ok) throw new Error("Gemini a răspuns cu eroarea " + r.status + ": " + ((j && j.error && j.error.message) || txt.slice(0, 300)));
+  const d = j && firstImage(j);
+  if (!d) throw new Error("Gemini nu a întors nicio imagine. " + ((j && j.status) || ""));
+  const bin = atob(d), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return { bmp: await createImageBitmap(new Blob([u8])), cost: costOf(j.usage) };
+}
+function fakeResult(base) {
+  const c = document.createElement("canvas"); c.width = base.width; c.height = base.height;
+  const x = c.getContext("2d"); x.drawImage(base, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height);
+  for (let y = 0; y < c.height; y++) for (let i = 0; i < c.width; i++) { const p = (y * c.width + i) * 4, s = (((i + y) / 24) | 0) % 2 ? 0.8 : 1; d.data[p] = d.data[p] * 0.55 * s + 120; d.data[p + 1] = d.data[p + 1] * 0.5 * s + 70; d.data[p + 2] = d.data[p + 2] * 0.4 * s + 30; }
+  x.putImageData(d, 0, 0); return c;
+}
+async function generate() {
+  if (S.busy || !S.cur || !S.paths.length) return;
+  const refs = checked(); if (!refs.length) return;
+  const fake = $("fake").checked;
+  const ls = +$("size").value, view = frameView();
+  let w = S.ratio >= 1 ? ls : ls * S.ratio, h = S.ratio >= 1 ? ls / S.ratio : ls;
+  if (w * h > MASK_MAX_PX) { const k = Math.sqrt(MASK_MAX_PX / (w * h)); w *= k; h *= k; }
+  w = Math.max(64, Math.round(w / 8) * 8); h = Math.max(64, Math.round(h / 8) * 8);
+  S.busy = true; refresh();
+  try {
+    busy("Pregătesc imaginea…"); await new Promise((r) => setTimeout(r, 30));
+    let base;
+    if (S.cur.is360) {
+      const v = { ...view, aspect: w / h };
+      const px = renderTo(w, h, () => { gl.uniform1i(U.mode, 2); gl.uniform4f(U.cam, v.yaw, v.pitch, v.tanHalf, v.aspect); gl.uniform1i(U.hasRes, 0); });
+      base = pixelsToCanvas(px, w, h);
+    } else { base = document.createElement("canvas"); base.width = w; base.height = h; base.getContext("2d").drawImage(S.cur.bmp, 0, 0, w, h); }
+    const mask = maskCanvas(w, h);
+    const baseData = Math.max(w, h) > 2048 ? { mime: "image/jpeg", data: b64(base, "image/jpeg", 0.95) } : { mime: "image/png", data: b64(base, "image/png") };
+    const maskData = b64(mask, "image/png");
+    const alpha = softAlpha(mask, (5 * w) / 1000);
+    const jobs = $("batch").checked ? refs.map((r) => [r]) : [refs];
+    let done = 0, first = -1;
+    for (const rs of jobs) {
+      busy((jobs.length > 1 ? done + 1 + " / " + jobs.length + " · " : "") + (fake ? "Probă (fără Gemini)…" : "Trimit la Gemini și aștept (de obicei 20–60 s)…"));
+      const body = { model: MODEL, response_format: { type: "image", mime_type: "image/png" },
+        input: [{ type: "image", mime_type: baseData.mime, data: baseData.data, annotations: [{ type: "image_metadata", reference_type: "base_image" }] },
+                { type: "image", mime_type: "image/png", data: maskData, annotations: [{ type: "image_metadata", reference_type: "mask" }] },
+                ...rs.map((r) => ({ type: "image", mime_type: "image/jpeg", data: r.data })), { type: "text", text: prompt(rs.length) }],
+        generation_config: { thinking_level: "medium" } };
+      let out;
+      try { out = fake ? { bmp: fakeResult(base), cost: null } : await callGemini(body); }
+      catch (e) { say(String(e.message || e), true); break; }
+      let ai = out.bmp;
+      if (ai.width !== w || ai.height !== h) { const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").drawImage(ai, 0, 0, w, h); ai = c; }
+      const th = document.createElement("canvas"); th.width = 168; th.height = Math.round((168 * h) / w); th.getContext("2d").drawImage(ai, 0, 0, th.width, th.height);
+      S.results.push({ ai, alpha, view, label: rs.map((r) => r.name).join(", "), refs: rs, cost: out.cost, thumb: th.toDataURL("image/jpeg", 0.8), kept: "" });
+      if (first < 0) first = S.results.length - 1;
+      done++; renderRes();
+    }
+    if (first >= 0) { showRes(first); if (!$("msg").classList.contains("err")) say(done + (done === 1 ? " rezultat. " : " rezultate. ") + "Rotește ca să verifici, apoi salvează."); }
+  } catch (e) { say(String(e.message || e), true); }
+  S.busy = false; busy(""); refresh();
+}
+function showRes(i) {
+  const r = S.results[i]; if (!r) return;
+  upload(1, texRes, r.ai, false, false); upload(2, texMsk, r.alpha, false, false);
+  S.shown = i; S.after = true; S.dirty = true; paintOv(); refresh(); renderRes();
+}
+function renderRes() {
+  $("resGrp").classList.toggle("hidden", !S.results.length);
+  $("res").innerHTML = S.results.map((r, i) => `<div class="res${i === S.shown ? " on" : ""}"><img alt=""><div class="t"><div class="nm"></div><div class="ok"></div><button class="lnk" data-s="${i}">Salvează</button></div></div>`).join("");
+  [...$("res").children].forEach((d, i) => {
+    const r = S.results[i]; d.querySelector("img").src = r.thumb;
+    d.querySelector(".nm").textContent = i + 1 + ". " + r.label + (r.cost ? " · " + r.cost.toFixed(3).replace(".", ",") + " $" : "");
+    d.querySelector(".ok").textContent = r.kept ? "Salvat: " + r.kept : "";
+    d.onclick = (e) => { if (S.busy) return; if (e.target.dataset.s != null) save([i]); else showRes(i); };
+  });
+}
+
+// ---------------------------------------------------------------- salvare (JPEG în fundal + Fișiere)
+const encSrc = document.getElementById("encsrc").textContent;
+const encUrl = URL.createObjectURL(new Blob([encSrc + "\nonmessage=function(e){var r=encode({data:new Uint8Array(e.data.px),width:e.data.w,height:e.data.h},e.data.q);postMessage(r.data.buffer,[r.data.buffer]);};"], { type: "text/javascript" }));
+function encodeJpeg(px, w, h, q) {
+  return new Promise((ok, no) => { const wk = new Worker(encUrl); wk.onmessage = (e) => { wk.terminate(); ok(new Uint8Array(e.data)); }; wk.onerror = (e) => { wk.terminate(); no(new Error("Codarea JPEG a eșuat: " + (e.message || ""))); }; wk.postMessage({ px: px.buffer, w, h, q }, [px.buffer]); });
+}
+function withXmp(jpg, w, h) { // metadate 360 (GPano) + vederea de pe ecran, ca în aplicația de PC
+  const yd = (S.yaw * 180) / Math.PI, pd = (S.pitch * 180) / Math.PI, hf = (2 * Math.atan(Math.tan((S.fov * Math.PI) / 360) * (W / H)) * 180) / Math.PI;
+  const xml = '<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:GPano="http://ns.google.com/photos/1.0/panorama/" GPano:ProjectionType="equirectangular" GPano:UsePanoramaViewer="True" GPano:CroppedAreaImageWidthPixels="' + w + '" GPano:CroppedAreaImageHeightPixels="' + h + '" GPano:FullPanoWidthPixels="' + w + '" GPano:FullPanoHeightPixels="' + h + '" GPano:CroppedAreaLeftPixels="0" GPano:CroppedAreaTopPixels="0" GPano:StitchingSoftware="360 Viewer" GPano:InitialViewHeadingDegrees="' + (((yd % 360) + 360) % 360).toFixed(1) + '" GPano:InitialViewPitchDegrees="' + pd.toFixed(1) + '" GPano:InitialHorizontalFOVDegrees="' + hf.toFixed(1) + '" xmlns:V360="https://helixrender.ro/ns/viewer360/1.0/" V360:Yaw="' + yd.toFixed(3) + '" V360:Pitch="' + pd.toFixed(3) + '" V360:Fov="' + S.fov.toFixed(3) + '"/></rdf:RDF></x:xmpmeta><?xpacket end="w"?>';
+  const payload = new TextEncoder().encode("http://ns.adobe.com/xap/1.0/\0" + xml), len = payload.length + 2;
+  const out = new Uint8Array(jpg.length + 4 + payload.length);
+  out.set(jpg.subarray(0, 2), 0); out.set([0xff, 0xe1, len >> 8, len & 255], 2); out.set(payload, 6); out.set(jpg.subarray(2), 6 + payload.length);
+  return out;
+}
+function stemOf(n) { return n.replace(/\.[^.]+$/, "").replace(/_AI(_\d+)?$/, ""); }
+async function composeFile(r) {
+  const c = S.cur, w = c.w, h = c.h;
+  upload(1, texRes, r.ai, false, false); upload(2, texMsk, r.alpha, false, false);
+  const px = renderTo(w, h, () => {
+    gl.uniform1i(U.mode, c.is360 ? 1 : 4); gl.uniform1i(U.hasRes, 1);
+    if (r.view) gl.uniform4f(U.rv, r.view.yaw, r.view.pitch, r.view.tanHalf, r.view.aspect);
+  });
+  if (S.shown >= 0) { const s = S.results[S.shown]; upload(1, texRes, s.ai, false, false); upload(2, texMsk, s.alpha, false, false); }
+  let jpg = await encodeJpeg(px, w, h, 92);
+  if (c.is360) jpg = withXmp(jpg, w, h);
+  const stem = stemOf(c.name), n = (S.counter[stem] = (S.counter[stem] || 0) + 1), base = stem + "_AI" + (n > 1 ? "_" + n : "");
+  const files = [new File([jpg], base + ".jpg", { type: "image/jpeg" })];
+  if ($("keepRef").checked) r.refs.forEach((rf, k) => { const ext = (rf.name.match(/\.[^.]+$/) || [".jpg"])[0].toLowerCase(); files.push(new File([rf.file], base + "BCDEFGHIJKLM"[k] + ext, { type: rf.file.type || "image/jpeg" })); });
+  r.kept = base + ".jpg";
+  return files;
+}
+async function save(idx) {
+  if (S.busy || !S.cur) return;
+  S.busy = true; refresh();
+  const files = [];
+  try {
+    for (const [k, i] of idx.entries()) { busy("Compun panorama la rezoluția întreagă " + (idx.length > 1 ? k + 1 + " / " + idx.length : "") + "…"); await new Promise((r) => setTimeout(r, 30)); files.push(...(await composeFile(S.results[i]))); renderRes(); }
+  } catch (e) { say(String(e.message || e), true); }
+  S.busy = false; busy(""); refresh();
+  if (files.length) deliver(files);
+}
+function deliver(files) {
+  const can = navigator.canShare && navigator.canShare({ files });
+  $("dlgTxt").textContent = files.length + (files.length === 1 ? " fișier gata: " : " fișiere gata: ") + files.map((f) => f.name).join(", ") + ". Alege „Salvează în Fișiere” din meniul care se deschide.";
+  const bs = $("dlgBtns"); bs.innerHTML = "";
+  const b = (t, fn, pri) => { const x = document.createElement("button"); x.textContent = t; if (pri) x.className = "pri"; x.onclick = fn; bs.appendChild(x); };
+  b("Închide", () => $("dlg").classList.add("hidden"));
+  b("Descarcă", () => { for (const f of files) { const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); } }, !can);
+  if (can) b("Salvează / trimite…", async () => { try { await navigator.share({ files }); $("dlg").classList.add("hidden"); say("Salvat."); } catch (e) { if (e.name !== "AbortError") say("Nu s-a putut deschide meniul de salvare: " + e.message, true); } }, true);
+  $("dlg").classList.remove("hidden");
+}
+$("saveAll").onclick = () => { const idx = S.results.map((r, i) => (r.kept ? -1 : i)).filter((i) => i >= 0); if (idx.length) save(idx); else say("Toate rezultatele sunt deja salvate."); };
+refresh(); setTool("move");
+}
+
+</script>
+</body>
+</html>
