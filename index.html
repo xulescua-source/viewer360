@@ -54,12 +54,19 @@ body.noside #side{display:none}
 .fl{background:rgba(44,44,46,.82);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 #ab{position:absolute;left:50%;bottom:16px;transform:translateX(-50%)}
 #busy{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:14px 18px;border-radius:14px;max-width:80%;text-align:center}
+#fExit{position:absolute;right:calc(10px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top));display:none;opacity:.55;min-width:44px;min-height:44px}
+body.full #side,body.full #top,body.full #ai,body.full #ab{display:none!important}
+body.full #fExit{display:block}
+body.full #app{padding:0}
+body.phone #tAi,body.phone #ai{display:none!important}
+body.phone #side header b{font-size:16px}
 #none{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);text-align:center;padding:20px}
 </style>
 <main id="stage">
   <canvas id="gl"></canvas><canvas id="ov"></canvas>
   <div id="none">Deschide o panoramă 360 sau o poză.<br>Un deget = rotire / mutare, două degete = zoom.</div>
-  <div id="top"><button id="tSide" class="fl">☰</button><div id="title"></div><button id="tAi" class="fl hidden">✦ Fațadă AI</button></div>
+  <div id="top"><button id="tSide" class="fl">☰</button><div id="title"></div><button id="tAi" class="fl hidden">✦ Fațadă AI</button><button id="tFull" class="fl" title="Ecran complet">⛶</button></div>
+  <button id="fExit" class="fl">✕</button>
   <button id="ab" class="fl hidden">Arată originalul</button>
   <div id="busy" class="fl hidden"></div>
 </main>
@@ -1070,10 +1077,14 @@ function resize() {
 }
 new ResizeObserver(resize).observe(stage);
 // Umple toată zona vizibilă: pe iPad (zoom de pagină în Chrome, rotire) zona „fixă” poate rămâne mai îngustă decât ecranul
-const VER = "0.2";
+const VER = "0.3";
 function fitApp() {
   const vv = window.visualViewport, de = document.documentElement;
   const w = Math.max(window.innerWidth || 0, vv ? vv.width : 0, de.clientWidth || 0), h = Math.max(window.innerHeight || 0, vv ? vv.height : 0);
+  // telefon (iPhone): doar vizualizare, fără editare AI
+  const phone = Math.min(screen.width, screen.height) < 600 || Math.min(w, h) < 520;
+  document.body.classList.toggle("phone", phone);
+  if (phone && S.ai) toggleAi(false);
   const a = $("app"); a.style.width = Math.round(w) + "px"; a.style.height = Math.round(h) + "px";
   de.style.minWidth = document.body.style.minWidth = Math.round(w) + "px";
   $("dbg").textContent = "v" + VER + " · " + Math.round(w) + "×" + Math.round(h) + " (i " + window.innerWidth + ", v " + (vv ? Math.round(vv.width) + "@" + (+vv.scale).toFixed(2) : "-") + ", d " + de.clientWidth + ", dpr " + window.devicePixelRatio + ")";
@@ -1162,6 +1173,19 @@ async function openItem(i) {
   busy(""); S.dirty = true; paintOv();
 }
 $("tSide").onclick = () => document.body.classList.toggle("noside");
+// ecran complet: ascunde tot în afară de imagine; unde browserul permite (iPad, calculator) intră și în modul fullscreen al sistemului
+function setFull(on) {
+  document.body.classList.toggle("full", on);
+  const el = document.documentElement;
+  try {
+    if (on) { const f = el.requestFullscreen || el.webkitRequestFullscreen; if (f && !(document.fullscreenElement || document.webkitFullscreenElement)) { const p = f.call(el); if (p && p.catch) p.catch(() => {}); } }
+    else { const x = document.exitFullscreen || document.webkitExitFullscreen; if (x && (document.fullscreenElement || document.webkitFullscreenElement)) { const p = x.call(document); if (p && p.catch) p.catch(() => {}); } }
+  } catch {}
+  setTimeout(() => { fitApp(); resize(); }, 60);
+}
+$("tFull").onclick = () => setFull(true);
+$("fExit").onclick = () => setFull(false);
+for (const ev of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(ev, () => { if (!(document.fullscreenElement || document.webkitFullscreenElement) && document.body.classList.contains("full") && !navigator.standalone) { /* ieșit cu gestul sistemului: păstrăm modul fără bare, utilizatorul îl închide cu ✕ */ } fitApp(); resize(); });
 
 // ---------------------------------------------------------------- gesturi
 const pts = new Map(); let g0 = null, lassoPts = null;
